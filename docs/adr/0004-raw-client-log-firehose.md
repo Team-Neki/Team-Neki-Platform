@@ -5,6 +5,8 @@ Proposed (2026-10-04)
 
 2026-11-03 : 날짜 파티션 시간대를 UTC 에서 KST 로 바꿈 (BACKEND-268). 처음 비교는 KST 파티션에 dynamic partitioning 이 필요하다고 봤지만, `custom_time_zone` 은 추가 비용 없이 prefix 의 시간대만 바꿈
 
+2026-11-08 : 버퍼 간격을 300초에서 900초(최대값)로 늘림 (BACKEND-263). 트래픽이 작아 5MiB 에 닿지 않고 300초마다 수백 B 짜리 객체가 생겼음. 대신 적재 지연이 최대 15분으로 늘어남
+
 ## Context and Problem Statement
 
 iOS·Android 앱 로그를 영구 저장할 필요가 생겼습니다. Server(Team-Neki-Server)는 `POST /api/logs` 로 앱 로그를 배치로 받아 사용자 인증(JWT)을 마친 뒤 Kinesis Firehose 로 넘깁니다 (Sprint BACKEND-166, Team-Neki-Server#334). Firehose 를 S3 로 잇는 전송 역할과 yapp 의 스트림 구성 권한은 BACKEND-125 에서 만들었지만, 전송 스트림은 아직 없습니다.
@@ -82,7 +84,7 @@ iOS / Android
    -> HTTPS POST /api/logs (JWT)
 Team-Neki-Server  (userId·platform·receivedAt 부착, NDJSON 묶음)
    -> PutRecordBatch
-Firehose  team-neki-log-raw-<env>-client-log   (버퍼 5MiB / 300초, GZIP)
+Firehose  team-neki-log-raw-<env>-client-log   (버퍼 5MiB / 900초, GZIP)
    -> PutObject (환경별 전송 역할, 자기 버킷의 raw/ 만 쓰기)
 S3  team-neki-log-production | team-neki-log-staging
     raw/client-log/year=YYYY/month=MM/day=DD/<firehose 객체>.gz
@@ -126,7 +128,7 @@ S3  team-neki-log-production | team-neki-log-staging
 |---|---|---|
 | Firehose 수집, 로그 1건 = 레코드 1건 | $0.036/GB, 레코드당 5KB 올림 | 약 5GB 과금, 약 $0.18 |
 | Firehose 수집, 요청 단위 묶음 (선택) | 같음 | 약 0.4GB 과금, 약 $0.02 |
-| S3 PUT (300초 버퍼, 스트림 2개 상한) | $0.0045 / 1,000건 | 최대 약 17,000건, 약 $0.08 |
+| S3 PUT (900초 버퍼, 스트림 2개, 저트래픽 기준) | $0.0045 / 1,000건 | 약 5,800건, 약 $0.03 (5MiB 에 먼저 닿으면 더 늘어남) |
 | S3 저장 (GZIP) | $0.025/GB-월 | 무시할 수준 |
 
 2026-10 계정 Budgets 는 실제 $1.11, 예측 $1.20 입니다 (한도 $5, 계정 전체). 요청 단위로 묶으면 월 수억 건까지 한도 안입니다.
