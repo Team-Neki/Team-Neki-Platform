@@ -137,7 +137,7 @@ resource "aws_s3_bucket_lifecycle_configuration" "media" {
     }
 
     expiration {
-      days = 30
+      days = 365
     }
   }
 }

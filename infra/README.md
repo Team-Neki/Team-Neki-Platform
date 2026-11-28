@@ -42,8 +42,8 @@ lifecycle 은 다음 경로에 적용한다. 보관 기간은 객체 생성일 �
 
 | 버킷 | 경로 | 만료 기간 |
 |---|---|---|
-| `yapp-neki-ap-northeast-2` | `qr-dumps/` | 30일 |
-| `yapp-neki-staging-ap-northeast-2` | `qr-dumps/` | 30일 |
+| `yapp-neki-ap-northeast-2` | `qr-dumps/` | 365일 |
+| `yapp-neki-staging-ap-northeast-2` | `qr-dumps/` | 365일 |
 | `staging-team-neki-workflow` | `collect/` | 3일 |
 | `prod-team-neki-workflow` | `collect/` | 7일 |
 
