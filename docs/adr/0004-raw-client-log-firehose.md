@@ -82,7 +82,7 @@ iOS / Android
    -> HTTPS POST /api/logs (JWT)
 Team-Neki-Server  (userId·platform·receivedAt 부착, NDJSON 묶음)
    -> PutRecordBatch
-Firehose  team-neki-log-raw-<env>-client-log   (버퍼 5MiB / 300초, GZIP)
+Firehose  team-neki-log-raw-<env>-client-log   (버퍼 5MiB / 900초, GZIP)
    -> PutObject (환경별 전송 역할, 자기 버킷의 raw/ 만 쓰기)
 S3  team-neki-log-production | team-neki-log-staging
     raw/client-log/year=YYYY/month=MM/day=DD/<firehose 객체>.gz
@@ -126,7 +126,7 @@ S3  team-neki-log-production | team-neki-log-staging
 |---|---|---|
 | Firehose 수집, 로그 1건 = 레코드 1건 | $0.036/GB, 레코드당 5KB 올림 | 약 5GB 과금, 약 $0.18 |
 | Firehose 수집, 요청 단위 묶음 (선택) | 같음 | 약 0.4GB 과금, 약 $0.02 |
-| S3 PUT (300초 버퍼, 스트림 2개 상한) | $0.0045 / 1,000건 | 최대 약 17,000건, 약 $0.08 |
+| S3 PUT (900초 버퍼, 스트림 2개 상한) | $0.0045 / 1,000건 | 최대 약 5,800건, 약 $0.03 |
 | S3 저장 (GZIP) | $0.025/GB-월 | 무시할 수준 |
 
 2026-10 계정 Budgets 는 실제 $1.11, 예측 $1.20 입니다 (한도 $5, 계정 전체). 요청 단위로 묶으면 월 수억 건까지 한도 안입니다.
