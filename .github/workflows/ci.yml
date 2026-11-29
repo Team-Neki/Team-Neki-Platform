@@ -1,15 +1,9 @@
 name: ci
 
 on:
+  # terraform job 은 main 머지의 required check 다. paths 필터를 걸면 docs-only PR 에서
+  # check 가 보고되지 않아 머지가 영원히 막히므로 PR 은 전부 돈다.
   pull_request:
-    paths:
-      - "aggregation/**"
-      - "infra/**"
-      - "raw/**"
-      - "scripts/**"
-      - "pyproject.toml"
-      - ".github/workflows/ci.yml"
-      - ".github/workflows/terraform-apply.yml"
   push:
     branches: [main]
     paths:
@@ -71,7 +65,8 @@ jobs:
         run: pytest
 
   terraform:
-    # 루트 모듈이 늘면 여기에 더한다. 빠뜨리면 그 모듈만 조용히 검사되지 않는다.
+    # 루트 모듈이 늘면 여기와 main branch protection 의 required check 에 더한다.
+    # 빠뜨리면 그 모듈만 조용히 검사되지 않거나 머지 조건에서 빠진다.
     name: terraform (${{ matrix.module }})
     runs-on: ubuntu-latest
     strategy:
@@ -84,10 +79,13 @@ jobs:
     defaults:
       run:
         working-directory: ${{ matrix.module }}
+    # AWS Secrets 를 받는 job 이라 action 을 commit SHA 로 고정한다 (terraform-apply.yml 과 같은 버전).
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
-      - uses: hashicorp/setup-terraform@v3
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
         with:
           terraform_version: "1.9.5"
           terraform_wrapper: false
@@ -100,3 +98,32 @@ jobs:
 
       - name: Terraform validate
         run: terraform validate -no-color
+
+      # fork PR 은 secret 을 받지 못해 여기서 실패한다. pull_request_target 으로 바꾸지 않는다
+      # (fork 코드에 AWS 키가 넘어간다).
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        if: github.event_name == 'pull_request'
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ap-northeast-2
+
+      - name: Terraform plan
+        if: github.event_name == 'pull_request'
+        env:
+          MODULE: ${{ matrix.module }}
+          TF_VAR_alert_email: ${{ secrets.TF_VAR_ALERT_EMAIL }}
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$1 ($MODULE)"; exit 1; }
+          terraform init -input=false -reconfigure > /dev/null 2>&1 || fail "terraform init failed"
+          # plan 은 state 를 쓰지 않으므로 lock 을 잡지 않는다. state 충돌은 apply 시점에 막힌다.
+          # 공개 레포라 생로그는 남기지 않고 리소스 주소, 작업, 개수 줄만 Summary 에 적는다.
+          terraform plan -lock=false -input=false -no-color > "$RUNNER_TEMP/plan.log" 2>&1 \
+            || fail "terraform plan failed. Run plan locally for details"
+          {
+            echo "### $MODULE"
+            echo '```'
+            grep -E '^  # |^Plan:|^No changes' "$RUNNER_TEMP/plan.log" || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

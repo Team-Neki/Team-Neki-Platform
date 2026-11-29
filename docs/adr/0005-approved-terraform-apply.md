@@ -1,7 +1,7 @@
 # ADR-0005: 수동 실행과 사용자 승인에 따른 Terraform 적용
 
 ## Status
-Accepted (2026-10-19), 사용자 요청. ADR-0002의 Actions plan 금지는 수동 배포 workflow에 한해 대체한다. PR CI는 기존대로 유지한다.
+Accepted (2026-10-19), 사용자 요청. ADR-0002의 Actions plan 금지는 수동 배포 workflow에 한해 대체한다. PR CI의 plan은 ADR-0002의 2026-11-29 갱신을 따른다(같은 AWS Secrets 사용).
 
 ## Context and Problem Statement
 로컬에서만 가능했던 apply를 GitHub Actions에서 실행하고, 운영자가 plan 이후 명시 승인해야 한다.
