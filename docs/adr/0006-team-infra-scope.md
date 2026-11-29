@@ -72,6 +72,16 @@ Team-Neki-Platform 은 **팀 인프라를 코드로 관리하는 레포**입니�
 - 루트 모듈을 더하면 `ci.yml` 의 matrix, main branch protection 의 required check, `terraform-apply.yml` 의 모듈 선택지에 함께 더함 (ADR-0002, ADR-0005)
 - 새 자격증명이 필요하면 권한 범위와 보관 위치를 별도로 정함. IAM 확장은 기존대로 ADR 이 필요함 (AGENTS.md §8)
 
+### Producer 분리 재검토 (ADR-0003 트리거)
+
+ADR-0003 은 "Producer 가 다수가 될 때 (GA4 외 다른 source)" Producer 분리 ADR 을 새로 쓰라고 했고, Amplitude 리포트를 더한 시점(2026-09-12, #13)에 이 조건이 충족됐습니다. 검토 결과 **분리하지 않습니다**.
+
+- 새 Producer 는 각자 독립된 cron 스크립트로 Discord 에 리포트를 보낼 뿐이고, 서로나 aggregation 과 공유하는 변환·라우팅이 없음
+- 배포는 workflow 파일 머지로 끝나 aggregation Lambda 와 배포 주기가 충돌하지 않음
+- 분리하면 CI 게이트와 secret 을 레포마다 따로 운영해야 함
+
+따라서 ADR-0003 의 "다수 Producer" 트리거는 이 결정으로 소진합니다. 나머지 두 트리거(단순 호출/리포팅을 넘는 변환·라우팅, aggregation 과 다른 배포 주기)는 유지합니다.
+
 ### 바뀌지 않는 것
 - 단일 운영자, state lock 없음 (AGENTS.md §5)
 - AWS Budgets 월 $5 (계정 전체)

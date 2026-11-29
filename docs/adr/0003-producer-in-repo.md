@@ -3,7 +3,7 @@
 ## Status
 Accepted (2026-05-29)
 
-2026-11-30: "본 레포의 책임 범위: 생성 + 수신 + 저장"은 [ADR-0006](0006-team-infra-scope.md)으로 대체. Producer를 본 레포에서 관리한다는 결정은 유지하고, Discord로만 보내는 리포트(Amplitude, Meta Ads)도 Producer에 포함한다.
+2026-11-30: "본 레포의 책임 범위: 생성 + 수신 + 저장"은 [ADR-0006](0006-team-infra-scope.md)으로 대체. Producer를 본 레포에서 관리한다는 결정은 유지하고, Discord로만 보내는 리포트(Amplitude, Meta Ads)도 Producer에 포함한다. 아래 Re-evaluation Triggers의 "Producer가 다수가 될 때"는 ADR-0006에서 검토해 분리하지 않기로 했다. 나머지 두 트리거는 유지한다.
 
 ## Context and Problem Statement
 

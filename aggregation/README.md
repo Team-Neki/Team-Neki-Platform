@@ -63,7 +63,7 @@ terraform apply
 
 - state 는 `team-neki-log-production` 의 `terraform/state/aggregation.tfstate` 에 있다 (2026-06-09 에 로컬 state 에서 옮김)
 - Lambda 코드가 바뀌면 `null_resource.lambda_build` 가 교체되며 `build.sh` 로 zip 을 다시 만든다. 빌드에는 `bash`, `python3` + `pip`, `zip`, 네트워크가 필요하다 ([LLD §9.1](../docs/lld/aggregation.md#91-lambda-코드-패키징-전략))
-- zip 이 없는 상태에서 Lambda 만 다시 만들어야 하면 `bash aggregation/infra/build.sh` 를 먼저 돌린다
+- zip 이 없는 상태에서 Lambda 만 다시 만들어야 하면 apply 전에 `bash build.sh` 를 먼저 돌린다 (위 절차처럼 `aggregation/infra` 에서. 레포 루트에서는 `bash aggregation/infra/build.sh`)
 
 ## 수동 셋업 절차 (Terraform 외)
 
