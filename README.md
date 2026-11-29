@@ -30,26 +30,25 @@ flowchart LR
     subgraph AWS["AWS (ap-northeast-2)"]
         APIGW["API Gateway"]
         Lambda["Lambda<br/>검증, 정규화"]
-        FH["Firehose<br/>production / staging"]
-        S3P[("S3 team-neki-log-production")]
-        S3S[("S3 team-neki-log-staging")]
+        FH["Firehose<br/>환경별 스트림"]
+        S3[("S3<br/>team-neki-log-#lt;env#gt;")]
     end
 
     GA -->|HTTPS POST| APIGW
     APIGW --> Lambda
-    Lambda -->|"PutObject aggregation/"| S3P
+    Lambda -->|"PutObject aggregation/"| S3
     GA --> Discord
     AMP --> Discord
     META --> Discord
     App -->|HTTPS, JWT| Server
     Server -->|PutRecordBatch| FH
-    FH -->|"PutObject raw/client-log/"| S3P
-    FH -->|"PutObject raw/client-log/"| S3S
+    FH -->|"PutObject raw/client-log/"| S3
 ```
 
 - aggregation 키 : `aggregation/year=YYYY/month=MM/day=DD/ga4-daily-report.json`
 - raw 키 : `raw/client-log/year=YYYY/month=MM/day=DD/*.gz` (KST 도착 날짜, GZIP, 버퍼 5MiB / 900초)
-- Firehose 는 환경별 전송 역할로 자기 환경 버킷의 `raw/` 에만 씀. Server 는 실행 환경의 스트림 하나에만 씀
+- 버킷은 환경별로 `team-neki-log-production`, `team-neki-log-staging` 두 개. aggregation 은 production 에만 씀
+- Server 는 실행 환경의 스트림 하나에만 쓰고, Firehose 는 환경별 전송 역할로 자기 환경 버킷의 `raw/` 에만 씀 ([HLD raw](docs/hld/raw.md) 그림 참고)
 
 ## Terraform 루트 모듈
 
