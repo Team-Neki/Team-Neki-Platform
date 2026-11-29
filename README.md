@@ -1,132 +1,194 @@
 # Team-Neki-Platform
 
-네키 앱 도메인의 데이터를 S3 에 적재하는 시스템. 두 토픽이 서로 독립으로 동작한다.
+Team-Neki-Platform 은 팀 인프라를 코드로 관리하는 레포입니다 ([ADR-0006](docs/adr/0006-team-infra-scope.md)). 관리 대상은 세 갈래입니다.
 
-- **aggregation**: GitHub Actions cron이 매일 KST 10시에 GA4 일간 리포트를 정규화 JSON으로 POST 하면, API Gateway → Lambda → S3 경로로 영구 저장한다.
-- **raw**: Server(`POST /api/logs`)가 받은 앱 클라이언트 로그를 Kinesis Data Firehose 가 모아 환경별 버킷의 `raw/client-log/` 에 적재한다.
+| 갈래 | 위치 | 내용 | 문서 |
+|---|---|---|---|
+| 팀 인프라 | `infra/` | AWS 계정 IAM, 다른 서비스가 쓰는 S3 버킷 5개(Server 미디어, Workflow 수집, Sprint 첨부)의 설정과 lifecycle | [infra/README.md](infra/README.md) |
+| aggregation | `aggregation/` | GA4 일간 리포트를 API Gateway, Lambda 를 거쳐 S3 에 저장 | [HLD](docs/hld/aggregation.md), [LLD](docs/lld/aggregation.md) |
+| raw | `raw/` | 앱 클라이언트 로그를 Firehose 로 S3 에 적재 | [HLD](docs/hld/raw.md), [raw/README.md](raw/README.md) |
+| Producer | `scripts/`, `.github/workflows/` | GA4, Amplitude, Meta Ads 정기 리포트 | [ADR-0003](docs/adr/0003-producer-in-repo.md) |
 
-분석/조회/시각화는 명시적 non-goal이며, 별도 모듈/레포가 S3 객체를 직접 소비한다.
+애플리케이션 배포와 분석/조회/시각화는 이 레포 범위가 아닙니다. 다른 서비스의 리소스는 존재와 설정만 이 레포가 소유하고, 안에 쌓이는 객체는 그 서비스 소관입니다.
 
-> 결정 배경: [ADR-0001](docs/adr/0001-aggregation-storage-on-s3.md) (aggregation), [ADR-0004](docs/adr/0004-raw-client-log-firehose.md) (raw)
+스택: Python 3.13 · Terraform · AWS (IAM, S3, API Gateway HTTP API, Lambda arm64, Kinesis Data Firehose, CloudWatch Logs, Budgets) · 단일 계정 / 단일 리전(ap-northeast-2)
 
-## 아키텍처
+## 데이터 흐름
 
-aggregation ([HLD](docs/hld/aggregation.md))
+```mermaid
+flowchart LR
+    subgraph Producer["Producer (GitHub Actions cron, 10:00 KST)"]
+        GA["GA4 일간"]
+        AMP["Amplitude 일·주·월간"]
+        META["Meta Ads 일간"]
+    end
+    Discord["Discord"]
 
-```text
-GitHub Actions (cron, 10:00 KST)
-   ↓ HTTPS POST (Shared Secret URL)
-API Gateway (public, ap-northeast-2)
-   ↓
-Lambda (검증·정규화)
-   ↓ PutObject
-S3  team-neki-log-production
-    └── aggregation/year=YYYY/month=MM/day=DD/ga4-daily-report.json
+    App["iOS / Android"]
+    Server["Team-Neki-Server<br/>POST /api/logs"]
+
+    subgraph AWS["AWS (ap-northeast-2)"]
+        APIGW["API Gateway"]
+        Lambda["Lambda<br/>검증, 정규화"]
+        FH["Firehose<br/>production / staging"]
+        S3P[("S3 team-neki-log-production")]
+        S3S[("S3 team-neki-log-staging")]
+    end
+
+    GA -->|HTTPS POST| APIGW
+    APIGW --> Lambda
+    Lambda -->|"PutObject aggregation/"| S3P
+    GA --> Discord
+    AMP --> Discord
+    META --> Discord
+    App -->|HTTPS, JWT| Server
+    Server -->|PutRecordBatch| FH
+    FH -->|"PutObject raw/client-log/"| S3P
+    FH -->|"PutObject raw/client-log/"| S3S
 ```
 
-raw ([HLD](docs/hld/raw.md))
+- aggregation 키 : `aggregation/year=YYYY/month=MM/day=DD/ga4-daily-report.json`
+- raw 키 : `raw/client-log/year=YYYY/month=MM/day=DD/*.gz` (KST 도착 날짜, GZIP, 버퍼 5MiB / 900초)
+- Firehose 는 환경별 전송 역할로 자기 환경 버킷의 `raw/` 에만 씀. Server 는 실행 환경의 스트림 하나에만 씀
 
-```text
-iOS / Android
-   ↓ HTTPS POST /api/logs (JWT)
-Team-Neki-Server (userId·platform·receivedAt 부착, 요청 단위로 묶음)
-   ↓ PutRecordBatch
-Firehose  team-neki-log-raw-<env>-client-log (버퍼 5MiB / 900초, GZIP)
-   ↓ PutObject (환경별 전송 역할, 자기 버킷의 raw/ 만 쓰기)
-S3  team-neki-log-production | team-neki-log-staging
-    └── raw/client-log/year=YYYY/month=MM/day=DD/*.gz   (KST 도착 날짜)
+## Terraform 루트 모듈
+
+루트 모듈은 세 개이고, state 는 모두 `team-neki-log-production` 버킷의 `terraform/state/<루트>.tfstate` 에 있습니다. lock 이 없으므로 동시에 apply 하지 않아야 합니다.
+
+```mermaid
+flowchart LR
+    AGG["aggregation/infra<br/>버킷 team-neki-log-production<br/>Lambda, API Gateway, Budgets"]
+    INFRA["infra<br/>계정 IAM<br/>(전송 역할, yapp 정책)<br/>가져온 버킷 5개"]
+    RAW["raw/infra<br/>Firehose 스트림, staging 버킷"]
+
+    AGG -->|state 버킷| INFRA
+    AGG -->|state 버킷, 운영 적재 버킷| RAW
+    INFRA -->|전송 역할| RAW
 ```
 
-스택: Python 3.13 · Terraform · AWS (API Gateway HTTP API, Lambda arm64, Kinesis Data Firehose, S3, IAM, CloudWatch Logs, Budgets) · 단일 계정 / 단일 리전 / 단일 환경 (prod). 예외: raw 의 staging 스트림·버킷 (ADR-0004).
+화살표는 앞 모듈이 만든 것을 뒤 모듈이 쓴다는 뜻이고, 처음 적용할 때의 순서이기도 합니다. 예를 들어 `raw/infra` 는 전송 역할 ARN 을 이름으로 조합하므로 역할이 없으면 스트림 생성이 실패합니다.
 
-## 레포 구조
+## 배포
 
-토픽 기반 디렉토리. `aggregation`과 `raw`가 같은 레벨에 형제로 있다.
-`infra`는 토픽이 아니라 계정 단위 공통 리소스 자리다. Terraform state를 토픽과 나눠 쓴다.
+Terraform 변경은 PR plan 과 승인 apply 를 거칩니다 ([ADR-0002](docs/adr/0002-lint-and-ci-pipeline.md), [ADR-0005](docs/adr/0005-approved-terraform-apply.md)).
 
-```text
-.
-├── aggregation/                 # 일간 집계 토픽 (Lambda + IaC + 테스트)
-│   ├── src/                     # handler.py, JSON Schema
-│   ├── tests/                   # pytest
-│   ├── infra/                   # Terraform
-│   └── README.md                # 컴포넌트 셋업·배포 절차
-├── raw/                         # 원본 로그 토픽 (실행 코드 없음)
-│   ├── infra/                   # Terraform (Firehose 전송 스트림, staging 버킷, ADR-0004)
-│   └── README.md                # 리소스 목록·적용 절차
-├── infra/                       # 토픽에 속하지 않는 계정 단위 리소스 (IAM)
-├── scripts/                     # Producer 스크립트 (GA4 등 일간 리포트 생성, ADR-0003)
-├── docs/
-│   ├── adr/                     # 의사결정 기록 (최상위 권위)
-│   ├── hld/                     # 토픽별 HLD (<topic>.md)
-│   ├── lld/                     # 토픽별 LLD (<topic>.md)
-│   ├── plan/                    # 로드맵·진행 상황
-│   └── spec/                    # 작업 규약 (commit 컨벤션 등)
-├── .github/                     # CI·Producer 워크플로, PR 템플릿
-├── .claude/                     # 에이전트 hook
-├── AGENTS.md                    # 에이전트 작업 규칙 (CLAUDE.md는 심볼릭 링크)
-└── pyproject.toml               # ruff·pytest 설정
+```mermaid
+sequenceDiagram
+    actor Op as 운영자 (koosco)
+    participant PR as Pull Request
+    participant CI as ci.yml
+    participant WF as Terraform approved apply
+    participant AWS as AWS / state
+
+    Op->>PR: PR 생성
+    PR->>CI: 모듈별 fmt, validate, plan (-lock=false)
+    CI-->>PR: terraform check 3개 통과해야 머지 가능
+    Op->>PR: squash merge
+    Op->>WF: Run workflow (main, 모듈 선택)
+    WF->>AWS: plan -out=tfplan
+    WF-->>Op: Summary (리소스 주소, 작업, 바뀌는 속성 이름)
+    Note over WF: 변경 없음이면 종료<br/>삭제·교체 plan 은 차단 (null_resource 제외)
+    Op->>WF: Review deployments 에서 승인
+    WF->>WF: 승인 설정과 main SHA 재확인
+    WF->>AWS: 저장된 plan 만 apply
 ```
 
-## 빠른 시작
+- plan 에는 이 commit 의 diff 만이 아니라 마지막 apply 이후 main 에 쌓인 미적용 변경과 drift 되돌리기가 함께 들어 있음. Summary 는 값을 숨기고 속성 이름만 보여 줌
+- 승인 대기 중인 실행도 concurrency 그룹을 잡고 있어 새 실행은 대기함. 만료되었거나 승인하지 않을 실행은 Reject 한 뒤 새로 실행
+- apply 가 진행 중인 실행은 취소하지 말고 완료를 확인. 로컬 apply 와 동시에 실행하지 않음
+- main 이 바뀌었거나 plan artifact(암호화, 1일 보관)가 만료되면 새로 실행
+- `aggregation/infra` 는 apply 전에 Lambda zip 을 빌드함 (`aggregation/infra/build.sh`, [LLD §9.1](docs/lld/aggregation.md#91-lambda-코드-패키징-전략))
+- 설정 : Environment `terraform-apply` (required reviewer `koosco`, main 만 허용, 관리자 우회 금지), secret `AWS_ACCESS_KEY_ID`·`AWS_SECRET_ACCESS_KEY`·`TF_VAR_ALERT_EMAIL`·`TF_PLAN_KEY`. Environment 를 지우면 승인 게이트도 사라짐. `TF_PLAN_KEY` 를 회전하면 기존 실행 대신 새로 실행
+- PR CI 의 plan 도 AWS 키와 `TF_VAR_ALERT_EMAIL` 을 씀. 회전 중에 비우면 required check 가 실패해 문서 전용 PR 까지 머지가 막힘
 
-컴포넌트 단위의 개발·테스트·배포 절차는 [`aggregation/README.md`](aggregation/README.md) 참조. 요약하면:
+로컬 apply 도 사람이 plan 을 보고 승인한 뒤라면 할 수 있습니다 (AGENTS.md §7). `infra` 는 자기 권한을 다루므로 관리자 자격증명이 필요하고, `aggregation/infra` 는 `terraform.tfvars`(`alert_email`)와 빌드 도구(`bash`, `python3` + `pip`, `zip`)가 필요합니다.
 
 ```sh
-# 의존성 설치
-python3 -m pip install -r aggregation/src/requirements.txt -t aggregation/src/
-python3 -m pip install -r aggregation/tests/requirements.txt
+cd <루트 모듈>
+terraform init
+terraform plan
+terraform apply
+```
 
-# 테스트
+## 개발
+
+```sh
+# 의존성 (CI 와 같음)
+python3 -m pip install ruff -r aggregation/src/requirements.txt -r aggregation/tests/requirements.txt
+
+# 테스트 (aggregation/tests, scripts/tests)
 pytest
 
 # 린트·포맷
 ruff check .
 ruff format --check .
 
-# 배포 (사람 승인 후)
-cd aggregation/infra
-cp terraform.tfvars.example terraform.tfvars   # alert_email 수정
-terraform init && terraform plan && terraform apply
+# Terraform (루트 모듈마다)
+terraform fmt -check -recursive
+terraform -chdir=infra init -backend=false && terraform -chdir=infra validate
 ```
 
-raw 는 실행 코드 없이 Terraform 만 있다. 적용 순서(`infra` 먼저)와 확인 명령은 [`raw/README.md`](raw/README.md) 참조.
+## 레포 구조
+
+```text
+.
+├── infra/            # 팀 인프라: 계정 IAM, 가져온 버킷 설정 (ADR-0006)
+├── aggregation/      # 일간 집계 토픽
+│   ├── src/          # Lambda handler, JSON Schema
+│   ├── tests/        # pytest
+│   └── infra/        # Terraform, Lambda 빌드 스크립트
+├── raw/              # 원본 로그 토픽 (실행 코드 없음)
+│   └── infra/        # Terraform (Firehose 전송 스트림, staging 버킷)
+├── scripts/          # Producer 스크립트와 테스트
+├── docs/
+│   ├── adr/          # 의사결정 기록 (최상위 권위)
+│   ├── hld/          # 토픽별 HLD
+│   ├── lld/          # 토픽별 LLD
+│   └── spec/         # 작업 규약 (commit 컨벤션)
+├── .github/          # CI, 승인 apply, Producer workflow, PR 템플릿
+├── .claude/          # 에이전트 hook
+├── AGENTS.md         # 작업 규칙 (CLAUDE.md 는 심볼릭 링크)
+└── pyproject.toml    # ruff·pytest 설정
+```
 
 ## 문서 인덱스
 
 의사결정 권위 순서: **ADR > HLD > LLD > 코드 > 컨벤션** ([AGENTS.md §2](AGENTS.md))
 
-### ADR (의사결정)
-- [ADR-0001 — Aggregation Storage on S3](docs/adr/0001-aggregation-storage-on-s3.md)
-- [ADR-0002 — Lint·Test CI 게이트와 에이전트 자동 정리 hook](docs/adr/0002-lint-and-ci-pipeline.md)
-- [ADR-0003 — Producer 책임을 본 레포 범위에 포함](docs/adr/0003-producer-in-repo.md)
-- [ADR-0004 — Raw Client Log Ingestion via Firehose](docs/adr/0004-raw-client-log-firehose.md)
+### ADR
+- [ADR-0001: Aggregation Storage on S3](docs/adr/0001-aggregation-storage-on-s3.md)
+- [ADR-0002: Lint·Test CI 게이트와 에이전트 자동 정리 hook](docs/adr/0002-lint-and-ci-pipeline.md)
+- [ADR-0003: Producer 책임을 본 레포 범위에 포함](docs/adr/0003-producer-in-repo.md)
+- [ADR-0004: Raw Client Log Ingestion via Firehose](docs/adr/0004-raw-client-log-firehose.md)
+- [ADR-0005: 수동 실행과 사용자 승인에 따른 Terraform 적용](docs/adr/0005-approved-terraform-apply.md)
+- [ADR-0006: 레포 범위를 팀 인프라로 넓힌다](docs/adr/0006-team-infra-scope.md)
 
-### 토픽 설계
-- [HLD: Aggregation](docs/hld/aggregation.md) — 시스템 그림, 컴포넌트 책임
-- [LLD: Aggregation](docs/lld/aggregation.md) — API contract, 페이로드 스키마, IaC 명세
-- [HLD: Raw](docs/hld/raw.md) — 클라이언트 로그 적재 구조, 책임 경계, 장애 시 동작
-- [raw/README.md](raw/README.md) — raw 리소스 목록, 적용 절차
+### 설계·운영
+- [infra/README.md](infra/README.md): 가져온 버킷 목록, lifecycle, IAM 범위, import 절차
+- [HLD: Aggregation](docs/hld/aggregation.md), [LLD: Aggregation](docs/lld/aggregation.md), [aggregation/README.md](aggregation/README.md)
+- [HLD: Raw](docs/hld/raw.md), [raw/README.md](raw/README.md)
 
-### 컨벤션·운영
-- [AGENTS.md](AGENTS.md) — 에이전트(사람·AI)가 따라야 할 작업 규칙
+### 컨벤션
+- [AGENTS.md](AGENTS.md): 사람·AI 공통 작업 규칙
 - [Commit 컨벤션](docs/spec/commit-convention.md)
 - [PR 템플릿](.github/PULL_REQUEST_TEMPLATE.md)
-- [Roadmap](docs/plan/roadmap.md)
+
+진행 중인 작업은 Sprint 에픽 BACKEND-124(AWS 리소스 관리)에서 관리합니다.
 
 ## 기여 규칙 (핵심만)
 
-전체 규칙은 [AGENTS.md](AGENTS.md)에 있다. 자주 어기는 항목:
+전체 규칙은 [AGENTS.md](AGENTS.md)에 있습니다. 자주 어기는 항목은 다음과 같습니다.
 
-- **토픽 경계를 넘지 마라.** aggregation 작업 중 raw 코드를 미리 만들지 않는다.
-- **ADR과 다른 코드는 버그다.** 임의 변경으로 ADR을 우회하지 말고, 먼저 ADR을 갱신한다.
-- **IAM 권한·S3 prefix·Public Access Block을 임의 확장하지 마라.** ADR-0001의 보안 모델이 전제다.
-- **Commit/PR 제목은 `type(scope): 한국어 제목` + `Refs: ADR-XXXX` trailer.** Scope는 토픽·책임 영역 기반 (`producer`, `aggregation`, `raw`, `infra`, `docs`, `ci`, `repo`).
-- **CI가 머지 게이트다.** 로컬 통과로 끝내지 말고 `.github/workflows/ci.yml`이 통과해야 한다.
+- 토픽 경계를 넘지 않음. aggregation 작업 중 raw 코드를 미리 만들지 않음
+- ADR 과 다른 코드는 버그. 임의 변경으로 ADR 을 우회하지 말고 먼저 ADR 을 갱신
+- IAM 권한, S3 prefix, Public Access Block 을 임의로 넓히지 않음
+- 가져온 리소스의 설정은 실물과 같아야 함. import 직후 `plan` 은 `0 to change`, 이후 변경 PR 의 `plan` 에는 의도한 속성만 나와야 함
+- Commit/PR 제목은 `type(scope): 한국어 제목` + `Refs: ADR-XXXX` trailer. scope 는 `infra`, `aggregation`, `raw`, `producer`, `docs`, `ci`, `repo`
+- CI 가 머지 게이트. `terraform (<모듈>)` check 3개가 required
 
 ## 비용·운영 가정
 
-- aggregation: 일 1회 호출 / 페이로드 < 1 MB / 예상 월 비용 < $1
-- raw: 앱 사용량에 비례해 과금 (Firehose 수집 + S3 PUT). 요청 단위로 묶어 레코드 수를 줄인다. 월 Firehose 비용 $1 초과가 재검토 트리거
-- AWS Budgets 월 $5 한도 (계정 전체, 초과 시 알림)
-- 가정에 어긋나는 패턴이 보이면 [ADR-0001 Re-evaluation Triggers](docs/adr/0001-aggregation-storage-on-s3.md#consequences) (aggregation), [ADR-0004 Re-evaluation Triggers](docs/adr/0004-raw-client-log-firehose.md#re-evaluation-triggers) (raw) 부터 본다.
+- aggregation : 일 1회 호출, 페이로드 < 1 MB, 예상 월 비용 < $1
+- raw : 앱 사용량에 비례 (Firehose 수집 + S3 PUT). 월 Firehose 비용 $1 초과가 재검토 트리거
+- AWS Budgets 월 $5 (계정 전체, 실제 80% 또는 예측 100% 초과 시 알림). 리소스는 `aggregation/infra/budgets.tf`
+- 가정에 어긋나는 패턴이 보이면 [ADR-0001](docs/adr/0001-aggregation-storage-on-s3.md#consequences), [ADR-0004](docs/adr/0004-raw-client-log-firehose.md#re-evaluation-triggers) 의 Re-evaluation Triggers 부터 확인

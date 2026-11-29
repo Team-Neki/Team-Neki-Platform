@@ -364,23 +364,25 @@ Stage:       $default
 
 Terraform 기반. `Team-Neki-Platform/aggregation/` 하위:
 
-```
+```text
 aggregation/
 ├── src/
 │   ├── handler.py
+│   ├── requirements.txt
 │   └── schemas/
 │       └── ga4-daily-report.v1.json
 ├── tests/
+│   ├── conftest.py
 │   ├── test_handler.py
 │   └── fixtures/
-│       ├── valid_payload.json
-│       └── invalid_payload.json
+│       └── valid_payload.json
 ├── infra/
 │   ├── main.tf              # provider, backend
 │   ├── variables.tf         # alert_email 등
 │   ├── outputs.tf           # API URL, bucket name
 │   ├── s3.tf                # 버킷, public access block
-│   ├── lambda.tf            # 함수, 코드 패키지(archive_file)
+│   ├── lambda.tf            # 함수, 빌드 트리거(null_resource)
+│   ├── build.sh             # Lambda zip 빌드 (§9.1)
 │   ├── apigateway.tf        # HTTP API, route, throttling, lambda_permission
 │   ├── iam.tf               # Lambda role/policy
 │   ├── logs.tf              # CloudWatch Log Group + retention
@@ -404,124 +406,15 @@ aggregation/
 - **apply 환경 요구사항**: `bash`, `python3`(+`pip`), `zip`, 네트워크 (wheel 다운로드). 로컬 Python 버전과 무관 (`--platform`/`--python-version`으로 교차 빌드)
 - `null_resource`는 소스 해시가 바뀔 때만 다시 실행된다. zip이 없는 환경(새 clone, Actions runner)에서 `null_resource` 교체 없이 Lambda만 다시 만들어야 하면(이전 apply가 빌드 뒤 Lambda 갱신에서 실패, Lambda가 외부에서 삭제) zip을 찾지 못해 apply가 실패한다. 승인 workflow(ADR-0005)는 `aggregation/infra` apply 전에 `build.sh`를 먼저 돌린다. 로컬에서는 `bash aggregation/infra/build.sh` 후 apply한다
 
-### 9.2 핵심 Terraform 리소스 (요약)
+### 9.2 핵심 Terraform 리소스
 
-```hcl
-# variables.tf
-variable "alert_email" {
-  type        = string
-  description = "AWS Budgets 알림 수신 이메일"
-}
-
-# s3.tf
-resource "aws_s3_bucket" "main" {
-  bucket = "team-neki-log-production"
-}
-
-resource "aws_s3_bucket_public_access_block" "main" {
-  bucket                  = aws_s3_bucket.main.id
-  block_public_acls       = true
-  block_public_policy     = true
-  ignore_public_acls      = true
-  restrict_public_buckets = true
-}
-
-# lambda.tf
-data "archive_file" "lambda_zip" {
-  type        = "zip"
-  source_dir  = "${path.module}/../src"
-  output_path = "${path.module}/build/lambda.zip"
-}
-
-resource "aws_lambda_function" "ingest" {
-  function_name                  = "team-neki-log-aggregation-production-ingest"
-  runtime                        = "python3.13"
-  architectures                  = ["arm64"]
-  memory_size                    = 256
-  timeout                        = 10
-  reserved_concurrent_executions = 2
-  handler                        = "handler.lambda_handler"
-  role                           = aws_iam_role.lambda.arn
-  filename                       = data.archive_file.lambda_zip.output_path
-  source_code_hash               = data.archive_file.lambda_zip.output_base64sha256
-
-  environment {
-    variables = {
-      S3_BUCKET                = aws_s3_bucket.main.id
-      S3_PREFIX                = "aggregation"
-      REPORT_DATE_MAX_AGE_DAYS = "7"
-      LOG_LEVEL                = "INFO"
-    }
-  }
-}
-
-# apigateway.tf
-resource "aws_apigatewayv2_api" "main" {
-  name          = "team-neki-log-aggregation-production"
-  protocol_type = "HTTP"
-}
-
-resource "aws_apigatewayv2_integration" "ingest" {
-  api_id                 = aws_apigatewayv2_api.main.id
-  integration_type       = "AWS_PROXY"
-  integration_uri        = aws_lambda_function.ingest.invoke_arn
-  payload_format_version = "2.0"
-}
-
-resource "aws_apigatewayv2_route" "ingest" {
-  api_id    = aws_apigatewayv2_api.main.id
-  route_key = "POST /aggregations/ga4-daily-report"
-  target    = "integrations/${aws_apigatewayv2_integration.ingest.id}"
-}
-
-resource "aws_apigatewayv2_stage" "default" {
-  api_id      = aws_apigatewayv2_api.main.id
-  name        = "$default"
-  auto_deploy = true
-
-  default_route_settings {
-    throttling_rate_limit  = 10
-    throttling_burst_limit = 20
-  }
-}
-
-# Lambda permission for API Gateway to invoke
-resource "aws_lambda_permission" "apigw" {
-  statement_id  = "AllowAPIGatewayInvoke"
-  action        = "lambda:InvokeFunction"
-  function_name = aws_lambda_function.ingest.function_name
-  principal     = "apigateway.amazonaws.com"
-  source_arn    = "${aws_apigatewayv2_api.main.execution_arn}/*/*"
-}
-
-# logs.tf
-resource "aws_cloudwatch_log_group" "lambda" {
-  name              = "/aws/lambda/team-neki-log-aggregation-production-ingest"
-  retention_in_days = 14
-}
-
-# budgets.tf
-resource "aws_budgets_budget" "monthly" {
-  name         = "team-neki-log-aggregation-production-monthly"
-  budget_type  = "COST"
-  limit_amount = "5"
-  limit_unit   = "USD"
-  time_unit    = "MONTHLY"
-
-  notification {
-    comparison_operator        = "GREATER_THAN"
-    threshold                  = 80
-    threshold_type             = "PERCENTAGE"
-    notification_type          = "ACTUAL"
-    subscriber_email_addresses = [var.alert_email]
-  }
-}
-```
+리소스 정의는 `aggregation/infra/*.tf` 가 정본이다. 파일별 역할은 위 트리 주석에 있다. 이전에 여기 있던 요약 HCL 은 코드와 어긋나(`archive_file` 패키징, §9.1과 모순) 지웠다.
 
 ### 9.3 Terraform Backend
 
 - `tfstate`는 같은 S3 버킷의 `terraform/state/` prefix에 저장 (별도 인프라 의존성 추가 없이 self-host)
 - DynamoDB 잠금 미사용 (단일 운영자 가정. 필요 시 추후 도입)
+- 2026-06-09 에 로컬 state 에서 `terraform init -migrate-state` 로 옮겼다. 이전 state(serial 15)는 운영자 로컬의 `~/Downloads/aws-cleanup-backup-2026-09-23/aggregation-pre-migration.tfstate.bak` 에 백업했고, 저장소와 워크스페이스에는 로컬 state 파일을 남기지 않는다 (AGENTS.md §6)
 
 ### 9.4 Terraform 외 수동 셋업 (운영자 책임)
 

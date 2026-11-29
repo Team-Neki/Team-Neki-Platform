@@ -2,7 +2,7 @@
 
 이 문서는 raw 토픽이 앱 클라이언트 로그를 S3 에 적재하는 구조를 다룹니다.
 
-2026-10-05 기준이며, 실제 동작은 코드가 정본입니다 (`raw/infra`, `infra/iam.tf`, Team-Neki-Server 의 `POST /api/logs`). 대안 비교와 비용 계산은 [ADR-0004](../adr/0004-raw-client-log-firehose.md), 리소스 목록과 적용 절차는 [raw/README.md](../../raw/README.md), 진행 상황은 [Roadmap](../plan/roadmap.md) 에 있습니다.
+2026-10-05 기준이며, 실제 동작은 코드가 정본입니다 (`raw/infra`, `infra/iam.tf`, Team-Neki-Server 의 `POST /api/logs`). 대안 비교와 비용 계산은 [ADR-0004](../adr/0004-raw-client-log-firehose.md), 리소스 목록과 적용 절차는 [raw/README.md](../../raw/README.md) 에 있습니다.
 
 ## 0. 요약
 

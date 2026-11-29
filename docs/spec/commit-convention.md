@@ -65,8 +65,8 @@ Refs: LLD §4.1
 |---|---|
 | `aggregation` | 일간 집계 수신/저장 토픽 |
 | `raw` | 원본 로그 수집 토픽 (ADR-0004) |
-| `producer` | 일간 집계 데이터 생성 (GitHub Actions cron + Python, ADR-0003) |
-| `infra` | 토픽에 종속되지 않는 공통 인프라 (계정, terraform backend 등) |
+| `producer` | 정기 리포트 생성 (GA4, Amplitude, Meta Ads. GitHub Actions cron + Python, ADR-0003) |
+| `infra` | 토픽에 종속되지 않는 팀 인프라 (계정 IAM, 가져온 버킷 설정, terraform backend 등, ADR-0006) |
 | `docs` | ADR/HLD/LLD/README 등 문서 |
 | `ci` | GitHub Actions, repo automation |
 | `repo` | 레포 메타 (gitignore, convention, templates 등) |
