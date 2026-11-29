@@ -1,6 +1,8 @@
 # infra
 
-토픽에 속하지 않는 계정 단위 리소스를 관리한다. 현재는 IAM 뿐이다.
+토픽에 속하지 않는 팀 공용 리소스를 관리한다 ([ADR-0006](../docs/adr/0006-team-infra-scope.md)). 지금은 계정 IAM 과
+다른 서비스가 쓰는 S3 버킷 5개의 설정이다. 버킷은 존재와 설정만 이 모듈이 소유하고, 안의 객체는
+그 버킷을 쓰는 서비스 소관이다.
 
 `aggregation/infra` 와 state 를 나눠 쓴다. 같은 버킷의 다른 키(`terraform/state/infra.tfstate`)다.
 계정 권한이 토픽 state 에 섞이면 토픽 하나를 destroy 할 때 권한까지 같이 날아간다.
@@ -102,21 +104,5 @@ prefix 를 `raw/` 로 잡은 것은 AGENTS.md §4 의 토픽 표에서 원본 �
 
 ## 승인 후 GitHub Actions 적용
 
-[ADR-0005](../docs/adr/0005-approved-terraform-apply.md)에 따라 Actions의
-`Terraform approved apply` → Run workflow → main → 모듈 `infra`를 선택한다.
-plan 완료 후 Summary의 리소스 작업과 commit 변경을 확인하고, `koosco`가
-Review deployments → `terraform-apply` → Approve and deploy를 누르면 저장 plan을 적용한다.
-plan에는 이 commit의 diff만이 아니라 마지막 apply 이후 main에 쌓인 미적용 변경과
-drift 되돌리기가 함께 들어 있다. Summary는 update마다 바뀌는 속성 이름을 보여 주고 값은 숨긴다.
-`aggregation/infra`, `raw/infra`도 선택할 수 있다. 변경 없음은 apply를 건너뛴다.
-삭제/교체 plan은 차단한다. 단, 로컬 빌드용 `null_resource` 교체(aggregation Lambda 코드 변경)는 허용한다.
-main 변경 또는 artifact 만료 시 새 실행이 필요하다.
-
-승인 대기 중인 실행도 concurrency 그룹을 잡고 있어 새 실행은 시작되지 않고 대기한다.
-만료되었거나 승인하지 않을 실행은 Review deployments에서 Reject한 뒤 새로 실행한다.
-반면 apply가 진행 중인 실행은 취소하지 말고 완료를 확인한다. 로컬 apply와 동시에 실행하지 않는다.
-
-설정: Environment `terraform-apply`의 required reviewer `koosco`, main 브랜치만 허용,
-관리자 우회 금지. 기존 AWS Secrets와 `TF_VAR_ALERT_EMAIL`, 암호화용 `TF_PLAN_KEY`를 쓴다.
-plan artifact는 암호화하여 1일 보관한다. 키를 회전하면 기존 실행 대신 새로 실행한다.
-환경 설정을 삭제하면 승인 게이트도 사라지므로 유지해야 한다.
+Actions 의 `Terraform approved apply` 에서 모듈 `infra` 를 선택해 적용한다. 절차와 설정은
+[README 의 "배포"](../README.md#배포) 에 있다 (3개 루트 모듈 공통, ADR-0005).

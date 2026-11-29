@@ -3,6 +3,8 @@
 ## Status
 Accepted (2026-05-29)
 
+2026-11-30: "본 레포의 책임 범위: 생성 + 수신 + 저장"은 [ADR-0006](0006-team-infra-scope.md)으로 대체. Producer를 본 레포에서 관리한다는 결정은 유지하고, Discord로만 보내는 리포트(Amplitude, Meta Ads)도 Producer에 포함한다.
+
 ## Context and Problem Statement
 
 본 레포 문서들 사이에 **Producer의 책임 위치**에 대한 모순이 누적되어 있었다:

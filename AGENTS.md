@@ -6,9 +6,15 @@
 
 ## 1. Repo 한 줄 요약
 
-Team-Neki-Platform는 네키 앱 도메인의 **일간 집계 데이터를 생성·수신·저장**하는 시스템이다. Producer(GitHub Actions cron + Python) → API Gateway → Lambda → S3. Terraform IaC. Python 3.13. 단일 AWS 계정, 단일 리전(ap-northeast-2), 단일 환경(prod). 예외: raw 의 클라이언트 로그 staging 스트림 (ADR-0004). 분석/조회/시각화는 **명시적 non-goal**이고 별도 모듈이 처리한다.
+Team-Neki-Platform는 **팀 인프라를 코드로 관리하는 레포**다 (ADR-0006). 관리 대상은 세 갈래다.
 
-상세 배경: `docs/adr/0001-aggregation-storage-on-s3.md` (저장 아키텍처), `docs/adr/0003-producer-in-repo.md` (Producer 책임 위치).
+- **팀 인프라** (`infra/`): 토픽에 속하지 않는 팀 공용 리소스. 지금은 AWS 계정 IAM과 다른 서비스(Server, Workflow, Sprint)가 쓰는 S3 버킷 설정
+- **데이터 토픽** (`aggregation/`, `raw/`): 일간 집계 저장(ADR-0001), 앱 클라이언트 로그 적재(ADR-0004)
+- **Producer** (`scripts/`, `.github/workflows/`): GA4·Amplitude·Meta Ads 정기 리포트. GA4만 aggregation에 저장한다 (ADR-0003)
+
+Terraform IaC. Python 3.13. 단일 AWS 계정, 단일 리전(ap-northeast-2). 데이터 토픽은 단일 환경(prod)이고, 예외는 raw 의 클라이언트 로그 staging 스트림이다 (ADR-0004). 애플리케이션 배포와 분석/조회/시각화는 **명시적 non-goal**이다.
+
+상세 배경: `docs/adr/0006-team-infra-scope.md` (레포 범위), `docs/adr/0001-aggregation-storage-on-s3.md` (aggregation 저장), `docs/adr/0003-producer-in-repo.md` (Producer 책임 위치).
 
 ## 2. 의사결정 우선순위
 
@@ -51,13 +57,14 @@ LLD/HLD가 실제와 어긋난다면, 같은 PR에서 문서를 함께 갱신한
 |---|---|
 | **aggregation** | 일간 집계 데이터(현재 GA4 일간 리포트). raw와 **완전 독립**된 토픽 |
 | **raw** | 원본 로그. 현재는 앱 클라이언트 로그 (Server `POST /api/logs` → Firehose → 환경별 버킷 `raw/client-log/`, ADR-0004) |
-| **Producer** | 일간 집계 데이터를 생성해 본 시스템에 공급하는 컴포넌트. 현재 1차 Producer는 GitHub Actions cron + Python (`scripts/ga_daily_report.py`, `.github/workflows/daily-ga-report.yml`). **본 레포 책임** (ADR-0003) |
+| **Producer** | 정기 리포트를 생성하는 GitHub Actions cron + Python (`scripts/`). GA4 일간 리포트는 aggregation에 POST하고 Discord로 보낸다. Amplitude(일·주·월간), Meta Ads(일간)는 Discord로만 보낸다. **본 레포 책임** (ADR-0003) |
 | **report_date** | 보고 대상 일자 (KST 기준). S3 경로 `day=` 값과 동일 |
 | **generated_at** | Producer가 페이로드를 만든 시각 (ISO 8601 UTC) |
 | **schema_version** | 페이로드 contract 버전 (`major.minor`). minor=backward compat, major=break |
 | **topic** | 데이터 책임 단위(`aggregation`, `raw`). scope/디렉토리/IAM prefix 모두 이 단위로 정렬 |
+| **팀 인프라** | 토픽에 속하지 않는 팀 공용 리소스 (`infra/`). 다른 서비스의 리소스는 존재와 설정만 이 레포가 소유하고, 안의 객체는 그 서비스 소관 (ADR-0006) |
 
-리소스 네이밍은 항상 `team-neki-log-<topic>-production-<role>`. 버킷만 예외 (`team-neki-log-production`, 토픽 공유). raw 의 staging 리소스(버킷 `team-neki-log-staging`, 전송 역할·스트림 `team-neki-log-raw-staging-*`)도 예외다 (ADR-0004).
+이 레포가 새로 만드는 리소스의 네이밍은 `team-neki-log-<topic>-production-<role>`. 버킷만 예외 (`team-neki-log-production`, 토픽 공유). raw 의 staging 리소스(버킷 `team-neki-log-staging`, 전송 역할·스트림 `team-neki-log-raw-staging-*`)도 예외다 (ADR-0004). 다른 곳에서 만들어져 `infra/`로 가져온 리소스(`yapp-neki-*`, `*-team-neki-workflow`, `team-neki-sprint`)는 원래 이름을 유지한다 (ADR-0006).
 
 **접두사가 `team-neki-log-`인 것은 오타가 아니다.** 저장소는 Team-Neki-Platform 으로
 이름이 바뀌었지만 AWS 리소스 이름은 그대로 둔다. 이름을 맞추려고 바꾸면 rename 이
@@ -70,18 +77,24 @@ Lambda, IAM role, 로그 그룹도 이름을 바꾸면 교체된다. 옮기려�
 
 이 가정이 깨지면 ADR을 다시 본다. 가정에 어긋난 코드를 함부로 추가하지 마라.
 
+공통:
+- **단일 운영자 가정**: Terraform state는 S3 self-host, DynamoDB lock 없음. 동시 apply 하지 마라
+
+aggregation:
 - **호출 빈도**: 일 1회 (cron 10:00 KST). 분당 수십 건 이상이면 수신 패턴 재검토
 - **페이로드 크기**: < 1 MB
 - **타임존**: GA4 reporting timezone = KST 전제. UTC 00:00–09:00 영역으로 cron 이동 시 KST 일자 계산 코드 수정 필수
 - **멱등성**: 같은 `report_date` 재호출 = 같은 S3 키 덮어쓰기. **Versioning OFF, 의도된 트레이드오프**. "안전을 위해 versioning을 켜자" 같은 PR을 만들지 말고 먼저 ADR을 갱신해라
-- **단일 운영자 가정**: Terraform state는 S3 self-host, DynamoDB lock 없음. 동시 apply 하지 마라
+
+raw 의 트래픽 가정과 재검토 조건은 ADR-0004 Re-evaluation Triggers 에 있다.
 
 ## 6. 보안 / 운영 금지사항
 
 - API URL, AWS Access Key, GitHub Secret 값을 코드/주석/PR 본문/커밋 메시지 어디에도 적지 마라. 노출 시 즉시 회전
 - **Public Access Block 해제 금지**. 외부 소비자도 IAM 경로로 접근한다
-- **IAM 권한 확장 금지**. Lambda role은 `s3:PutObject` + 로그만. Get/List/Delete 절대 추가하지 마라
-- **`aggregation/` prefix 밖에 쓰지 마라**. raw는 환경별 전송 역할(Firehose)이 자기 버킷의 `raw/` 에만 쓴다
+- **IAM 권한 확장 금지**. aggregation Lambda role은 `s3:PutObject` + 로그만. Get/List/Delete 절대 추가하지 마라. `infra/`의 yapp 정책·전송 역할도 범위를 넓히려면 ADR이 필요하다 (§8)
+- **aggregation Lambda가 `aggregation/` prefix 밖에 쓰게 하지 마라**. raw는 환경별 전송 역할(Firehose)이 자기 버킷의 `raw/` 에만 쓴다
+- **가져온 리소스의 설정을 실물과 다르게 쓰지 마라**. `plan`이 `0 to change`가 아니면 코드가 틀린 것이다. 다른 서비스 데이터에 닿는 변경(lifecycle 만료, 버킷 설정)은 PR 본문 **Operational impact**에 영향받는 서비스와 데이터를 적는다 (`infra/README.md`, ADR-0006)
 - **AWS Budgets $5 한도**를 의식해라. 예상 비용이 이를 넘기는 변경이면 PR 본문 **Operational impact**에 명시
 - 외부 비밀(.tfvars, credentials)을 `.gitignore`에서 빼지 마라
 - `terraform destroy`는 절대 하지 마라 (S3 데이터 영구 소실)
@@ -93,8 +106,8 @@ Lambda, IAM role, 로그 그룹도 이름을 바꾸면 교체된다. 옮기려�
 1. **변경 전**: 영향받는 ADR/HLD/LLD 섹션을 먼저 읽는다. 충돌이 보이면 문서부터 갱신할지 묻는다
 2. **구현 중**: 토픽 경계를 넘지 마라 (aggregation 작업 중 raw 코드를 미리 만들지 않음)
 3. **린트**: `ruff check .` + `ruff format --check .` 통과. 에이전트 편집은 `.claude/hooks/ruff-on-edit.sh`가 자동 정리하지만 최종 책임은 PR 작성자
-4. **테스트**: `aggregation/tests/`의 pytest 통과 + 변경된 검증 규칙은 fixture 추가
-5. **Infra 변경**: `terraform fmt -recursive` + `terraform validate` 후 `terraform plan`을 로컬에서 돌려 결과를 PR 본문에 붙인다. `apply`는 사람이 명시 승인 후. Actions 수동 배포/승인 절차는 ADR-0005와 `infra/README.md` 참조
+4. **테스트**: `pytest`(`aggregation/tests/`, `scripts/tests/`) 통과 + 변경된 검증 규칙은 fixture 추가
+5. **Infra 변경**: `terraform fmt -recursive` + `terraform validate` 후 `terraform plan`을 로컬에서 돌려 결과를 PR 본문에 붙인다. `apply`는 사람이 명시 승인 후. Actions 수동 배포/승인 절차는 ADR-0005와 `README.md`의 "배포" 절 참조
 6. **CI**: `.github/workflows/ci.yml`이 위 3·4·5를 PR에서 다시 돌린다(모듈별 `terraform plan` 포함, ADR-0002). 이게 머지 게이트다 — main branch protection이 `terraform (<module>)` check를 필수로 건다. 로컬 통과로 끝나지 마라
 7. **커밋**: `docs/spec/commit-convention.md` 그대로. `Refs:` 빠뜨리지 마라
 8. **PR**: `.github/PULL_REQUEST_TEMPLATE.md`의 모든 섹션을 채운다. "없음"으로 비울 수는 있지만 섹션 자체를 지우지 마라
@@ -110,4 +123,5 @@ Lambda, IAM role, 로그 그룹도 이름을 바꾸면 교체된다. 옮기려�
 - 새 토픽 도입 (raw 등) → ADR 필요
 - 페이로드 schema major 변경 → ADR 필요
 - IAM 권한 확장 → ADR 필요
+- 다른 서비스 리소스나 AWS 밖 대상을 새로 관리 → ADR-0006 절차 확인 (import 검증, 루트 모듈 분리, CI·승인 workflow 등록)
 - AWS 비용 모델이 바뀌는 신규 리소스 → 사전 합의 필요

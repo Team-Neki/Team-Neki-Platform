@@ -6,6 +6,7 @@ Accepted (2026-05-26)
 > 2026-05-25: Proposed
 > 2026-05-26: Accepted — 본 ADR이 정의한 아키텍처대로 aggregation 토픽 구현·배포가 완료되어 사실상 채택 상태. ADR-0002 작성과 함께 명시적으로 전환.
 > 2026-05-29: Producer 책임 위치를 ADR-0003에서 본 레포 내부로 명시. 본 ADR의 architecture 결정 자체는 불변.
+> 2026-11-30: 레포 범위가 팀 인프라로 넓어짐 (ADR-0006). 본 ADR의 aggregation 저장 결정은 불변.
 
 ## Context and Problem Statement
 
