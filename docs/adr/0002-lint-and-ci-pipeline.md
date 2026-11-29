@@ -118,7 +118,7 @@ Team-Neki-Platform는 단일 운영자(AGENTS.md §5)가 관리하는 작은 레
 
 - PR마다 `terraform` job이 모듈 3개를 plan한다. 실패하면 main에 머지할 수 없다. main branch protection이 `terraform (aggregation/infra)`, `terraform (infra)`, `terraform (raw/infra)`를 required check로 건다(GitHub Actions 앱 한정, 최신 main 반영은 요구하지 않음). 관리자는 명시적으로 우회할 수 있다(`gh pr merge --admin`).
 - 자격증명은 [ADR-0005](0005-approved-terraform-apply.md)와 같은 repository AWS Secrets다. 새 IAM 권한이나 AWS 리소스는 없다.
-- plan은 state를 쓰지 않으므로 `-lock=false`로 돌린다. state 충돌은 apply 시점(lock, 오래된 저장 plan 거부)에 막힌다.
+- plan은 state를 쓰지 않으므로 `-lock=false`로 돌린다. 지금은 state lock이 없다(AGENTS.md §5). 수동 workflow의 concurrency는 Actions 실행끼리만 직렬화하고 로컬 apply와의 동시 실행은 막지 않는다. 저장 plan을 만든 뒤 state가 바뀌면 apply가 그 plan을 거부한다.
 - 공개 레포라 plan 생로그와 JSON은 남기지 않는다. 리소스 주소, 작업, 개수 줄만 Actions Summary에 적고, 실패하면 단계 이름만 남는다. 원인은 로컬 plan으로 본다.
 - 로컬 plan 결과를 PR 본문에 붙이는 운영(AGENTS.md §7)은 유지한다. CI Summary는 값을 보여 주지 않는다.
 

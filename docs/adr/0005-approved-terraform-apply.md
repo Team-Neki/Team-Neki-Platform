@@ -14,7 +14,7 @@ Accepted (2026-10-19), 사용자 요청. ADR-0002의 Actions plan 금지는 수�
 - 전역 concurrency를 두고 실행 중 취소를 막는다. 로컬 apply와의 동시 실행은 운영자가 피한다.
 - delete/교체가 포함된 plan은 차단한다. 실제 삭제가 필요한 변경은 별도 검토한다. 단, `null_resource` 교체는 AWS 리소스 삭제가 아니라 로컬 빌드 재실행이므로 허용한다 (aggregation Lambda 코드 배포).
 - 저장 plan에 포함되는 비밀값은 `TF_PLAN_KEY`로 암호화하여 1일 artifact로 보관한다. 공개 summary에는 리소스/output 주소와 작업, update의 바뀌는 속성 이름, commit만 출력하고 값과 원시 plan/apply 로그는 업로드하지 않는다. 실패 시에는 단계 이름과 차단된 리소스 주소만 남긴다.
-- output만 바뀐 plan도 변경으로 보고 승인을 요청한다.
+- output만 바뀌거나 import만 있는 plan도 변경으로 보고 승인을 요청한다.
 - 승인 설정(reviewer, 관리자 우회 금지, main 제한)은 승인 뒤 apply job에서 검증한다. main SHA는 `terraform apply` 바로 앞에서 확인하며 변경됐다면 새 실행/승인을 요구한다. plan과 apply는 같은 Terraform 버전과 lockfile을 사용한다.
 
 ## Consequences

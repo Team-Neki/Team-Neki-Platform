@@ -61,10 +61,11 @@ jobs:
           blocked=$(jq -r '.resource_changes[]? | select(.type != "null_resource" and (.change.actions | index("delete"))) | .address' "$RUNNER_TEMP/plan.json")
           [ -z "$blocked" ] || fail "delete/replacement blocked: ${blocked//$'\n'/, }"
           # 리소스와 output 변경을 한 줄씩 적는다. update 는 바뀌는 속성 이름만 적고 값은 숨긴다.
+          # import 만 있는 리소스는 actions 가 no-op 이어도 state 에 써야 하므로 넣는다. import ID 는 적지 않는다.
           cat > "$RUNNER_TEMP/actions.jq" <<'JQ'
-          (.resource_changes[]? | select(.change.actions != ["no-op"])
+          (.resource_changes[]? | select(.change.actions != ["no-op"] or .change.importing != null)
             | (.change.before // {}) as $b | (.change.after // {}) as $a | (.change.after_unknown // {}) as $u
-            | "\(.address): \(.change.actions | join(", "))"
+            | "\(.address): \(if .change.importing != null then "import, " else "" end)\(.change.actions | join(", "))"
               + if .change.actions == ["update"]
                 then " [" + ([($b + $a + $u) | keys[] | select($b[.] != $a[.] or ([$u[.] | .. | select(. == true)] | length > 0))] | join(", ")) + "]"
                 else "" end),

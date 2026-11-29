@@ -117,7 +117,7 @@ jobs:
           set -euo pipefail
           fail() { echo "::error::$1 ($MODULE)"; exit 1; }
           terraform init -input=false -reconfigure > /dev/null 2>&1 || fail "terraform init failed"
-          # plan 은 state 를 쓰지 않으므로 lock 을 잡지 않는다. state 충돌은 apply 시점에 막힌다.
+          # plan 은 state 를 쓰지 않으므로 lock 을 잡지 않는다.
           # 공개 레포라 생로그는 남기지 않고 리소스 주소, 작업, 개수 줄만 Summary 에 적는다.
           terraform plan -lock=false -input=false -no-color > "$RUNNER_TEMP/plan.log" 2>&1 \
             || fail "terraform plan failed. Run plan locally for details"
