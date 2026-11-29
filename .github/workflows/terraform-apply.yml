@@ -133,6 +133,11 @@ jobs:
           fail() { echo "::error::$1 ($MODULE)"; exit 1; }
           openssl enc -d -aes-256-cbc -pbkdf2 -in "$RUNNER_TEMP/approved-plan/tfplan.enc" -out "$MODULE/tfplan" -pass env:TF_PLAN_KEY || fail "plan decryption failed"
           terraform -chdir="$MODULE" init -input=false > /dev/null 2>&1 || fail "terraform init failed"
+          # runner 에는 이전 빌드 산출물이 없다. null_resource 교체 없이 Lambda 만 바뀌는 plan 도
+          # zip 을 읽으므로 먼저 만든다 (lambda.tf 와 같은 build.sh).
+          if [ "$MODULE" = aggregation/infra ]; then
+            aggregation/infra/build.sh > "$RUNNER_TEMP/build.log" 2>&1 || fail "lambda build failed"
+          fi
           # 검사와 apply 사이를 줄이려고 apply 바로 앞에서 main SHA 를 본다.
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA" || fail "main moved after this run started; start a new run"
           # 다시 plan하지 않고 승인된 저장 plan만 적용하며 생출력은 공개하지 않는다.

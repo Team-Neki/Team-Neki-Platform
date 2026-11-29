@@ -397,11 +397,12 @@ aggregation/
 - 트레이드오프: 코드만 변경되어도 TF state가 변경됨 (수용)
 - 변경 빈도가 늘면 옵션 B(별도 코드 배포 파이프라인)로 마이그레이션 가능
 
-**구현 (`infra/lambda.tf`)**: `handler.py`는 `jsonschema`(+ 네이티브 의존성 `rpds-py`)를 import하는데, 이는 Lambda 런타임 기본 제공이 아니다(`boto3`만 제공). 순수 `archive_file`은 빌드 산출물을 plan 시점에 읽어야 해 의존성 vendor와 양립하지 않으므로, 다음 방식을 쓴다:
+**구현 (`aggregation/infra/lambda.tf`, `aggregation/infra/build.sh`)**: `handler.py`는 `jsonschema`(+ 네이티브 의존성 `rpds-py`)를 import하는데, 이는 Lambda 런타임 기본 제공이 아니다(`boto3`만 제공). 순수 `archive_file`은 빌드 산출물을 plan 시점에 읽어야 해 의존성 vendor와 양립하지 않으므로, 다음 방식을 쓴다:
 
-- `null_resource.lambda_build`(`local-exec`)가 `src/`를 `build/pkg/`로 복사하고, `pip install --platform manylinux2014_aarch64 --implementation cp --python-version 3.13 --only-binary=:all:`로 arm64/py3.13 대상 wheel을 vendor한 뒤 `build/lambda.zip`으로 압축
+- `null_resource.lambda_build`(`local-exec`)가 `build.sh`를 실행한다. 이 스크립트가 `src/`를 `build/pkg/`로 복사하고, `pip install --platform manylinux2014_aarch64 --implementation cp --python-version 3.13 --only-binary=:all:`로 arm64/py3.13 대상 wheel을 vendor한 뒤 `build/lambda.zip`으로 압축
 - `aws_lambda_function`은 `filename = build/lambda.zip`, `source_code_hash = sha256(소스 입력 해시)`로 참조 (zip 산출물이 아닌 소스 해시 기준 → 클린 체크아웃에서도 plan 가능)
 - **apply 환경 요구사항**: `bash`, `python3`(+`pip`), `zip`, 네트워크 (wheel 다운로드). 로컬 Python 버전과 무관 (`--platform`/`--python-version`으로 교차 빌드)
+- `null_resource`는 소스 해시가 바뀔 때만 다시 실행된다. zip이 없는 환경(새 clone, Actions runner)에서 `null_resource` 교체 없이 Lambda만 다시 만들어야 하면(이전 apply가 빌드 뒤 Lambda 갱신에서 실패, Lambda가 외부에서 삭제) zip을 찾지 못해 apply가 실패한다. 승인 workflow(ADR-0005)는 `aggregation/infra` apply 전에 `build.sh`를 먼저 돌린다. 로컬에서는 `bash aggregation/infra/build.sh` 후 apply한다
 
 ### 9.2 핵심 Terraform 리소스 (요약)
 

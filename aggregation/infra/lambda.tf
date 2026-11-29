@@ -1,8 +1,6 @@
 locals {
-  src_dir   = "${path.module}/../src"
-  build_dir = "${path.module}/build"
-  pkg_dir   = "${path.module}/build/pkg"
-  zip_path  = "${path.module}/build/lambda.zip"
+  src_dir  = "${path.module}/../src"
+  zip_path = "${path.module}/build/lambda.zip"
 
   # 코드/스키마/의존성 중 하나라도 바뀌면 재빌드 + Lambda 재배포를 트리거한다.
   # archive_file(data source)은 plan 시점에 source_dir를 읽으므로, pip로 의존성을
@@ -15,33 +13,15 @@ locals {
   ]))
 }
 
-# jsonschema(+ 네이티브 의존성 rpds-py)는 Lambda 런타임 기본 제공이 아니므로
-# arm64/py3.13 대상 wheel을 vendor해 zip에 포함한다. boto3는 런타임 제공이라 제외.
+# 빌드 명령은 build.sh 에 있다 (Actions apply job 도 같은 스크립트를 쓴다).
+# provisioner 명령은 state 에 남지 않으므로 바꿔도 교체되지 않는다. 교체는 triggers 로만 일어난다.
 resource "null_resource" "lambda_build" {
   triggers = {
     source_hash = local.source_hash
   }
 
   provisioner "local-exec" {
-    interpreter = ["bash", "-c"]
-    command     = <<-EOT
-      set -euo pipefail
-      rm -rf "${local.pkg_dir}" "${local.zip_path}"
-      mkdir -p "${local.pkg_dir}"
-      cp -R "${local.src_dir}/." "${local.pkg_dir}/"
-      rm -f "${local.pkg_dir}/requirements.txt"
-      python3 -m pip install \
-        -r "${local.src_dir}/requirements.txt" \
-        --target "${local.pkg_dir}" \
-        --platform manylinux2014_aarch64 \
-        --implementation cp \
-        --python-version 3.13 \
-        --only-binary=:all: \
-        --upgrade
-      find "${local.pkg_dir}" -type d -name "__pycache__" -prune -exec rm -rf {} +
-      find "${local.pkg_dir}" -type f -name "*.pyc" -delete
-      ( cd "${local.pkg_dir}" && zip -qr -X "../lambda.zip" . )
-    EOT
+    command = "bash '${path.module}/build.sh'"
   }
 }
 
