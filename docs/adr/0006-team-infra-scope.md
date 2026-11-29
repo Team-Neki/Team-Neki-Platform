@@ -63,6 +63,7 @@ Team-Neki-Platform 은 **팀 인프라를 코드로 관리하는 레포**입니�
 
 - `import` 블록을 임시로 두고 `plan` 이 `0 to change` 인지 확인한 뒤 apply 하고, 끝나면 블록을 지움 (`infra/README.md`)
 - 코드는 실물 설정과 한 글자도 달라서는 안 됨. 다르면 apply 가 운영 리소스 설정을 바꿈
+- 가져온 뒤의 변경 PR 은 `plan` 에 그 PR 이 의도한 속성만 나와야 함. 다른 속성이 나오면 코드가 실물과 어긋난 것
 - 가져온 리소스는 원래 이름을 유지함. `team-neki-log-<topic>-production-<role>` 네이밍은 이 레포가 새로 만드는 리소스에만 적용 (AGENTS.md §4)
 
 ### 새 대상 추가

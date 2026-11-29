@@ -99,6 +99,7 @@ sequenceDiagram
 - main 이 바뀌었거나 plan artifact(암호화, 1일 보관)가 만료되면 새로 실행
 - `aggregation/infra` 는 apply 전에 Lambda zip 을 빌드함 (`aggregation/infra/build.sh`, [LLD §9.1](docs/lld/aggregation.md#91-lambda-코드-패키징-전략))
 - 설정 : Environment `terraform-apply` (required reviewer `koosco`, main 만 허용, 관리자 우회 금지), secret `AWS_ACCESS_KEY_ID`·`AWS_SECRET_ACCESS_KEY`·`TF_VAR_ALERT_EMAIL`·`TF_PLAN_KEY`. Environment 를 지우면 승인 게이트도 사라짐. `TF_PLAN_KEY` 를 회전하면 기존 실행 대신 새로 실행
+- PR CI 의 plan 도 AWS 키와 `TF_VAR_ALERT_EMAIL` 을 씀. 회전 중에 비우면 required check 가 실패해 문서 전용 PR 까지 머지가 막힘
 
 로컬 apply 도 사람이 plan 을 보고 승인한 뒤라면 할 수 있습니다 (AGENTS.md §7). `infra` 는 자기 권한을 다루므로 관리자 자격증명이 필요하고, `aggregation/infra` 는 `terraform.tfvars`(`alert_email`)와 빌드 도구(`bash`, `python3` + `pip`, `zip`)가 필요합니다.
 
@@ -181,7 +182,7 @@ terraform -chdir=infra init -backend=false && terraform -chdir=infra validate
 - 토픽 경계를 넘지 않음. aggregation 작업 중 raw 코드를 미리 만들지 않음
 - ADR 과 다른 코드는 버그. 임의 변경으로 ADR 을 우회하지 말고 먼저 ADR 을 갱신
 - IAM 권한, S3 prefix, Public Access Block 을 임의로 넓히지 않음
-- 가져온 리소스의 설정은 실물과 같아야 함. `plan` 이 `0 to change` 가 아니면 코드가 틀린 것
+- 가져온 리소스의 설정은 실물과 같아야 함. import 직후 `plan` 은 `0 to change`, 이후 변경 PR 의 `plan` 에는 의도한 속성만 나와야 함
 - Commit/PR 제목은 `type(scope): 한국어 제목` + `Refs: ADR-XXXX` trailer. scope 는 `infra`, `aggregation`, `raw`, `producer`, `docs`, `ci`, `repo`
 - CI 가 머지 게이트. `terraform (<모듈>)` check 3개가 required
 

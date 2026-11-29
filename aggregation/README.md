@@ -72,7 +72,7 @@ terraform apply
 | GA4 property reporting timezone (KST) | Google Analytics 콘솔 | 최초 1회 |
 | AWS Budgets 알림 이메일 confirm | 이메일함의 SNS subscription 확인 링크 | 첫 apply 직후 |
 | GitHub Actions Secret `AGGREGATION_INGEST_URL` 등록 | GitHub repo settings (값은 `terraform output -raw api_endpoint`) | apply 후, Producer 첫 실행 전 |
-| GitHub Actions Secret `TF_VAR_ALERT_EMAIL` 등록 | GitHub repo settings | 승인 apply 첫 실행 전 |
+| GitHub Actions Secret `TF_VAR_ALERT_EMAIL` 등록 | GitHub repo settings | 첫 PR CI 전 (PR plan 과 승인 apply 가 함께 사용) |
 
 `AGGREGATION_INGEST_URL` 은 Shared Secret URL 이라 코드/PR/커밋에 적지 않는다.
 

@@ -414,6 +414,7 @@ aggregation/
 
 - `tfstate`는 같은 S3 버킷의 `terraform/state/` prefix에 저장 (별도 인프라 의존성 추가 없이 self-host)
 - DynamoDB 잠금 미사용 (단일 운영자 가정. 필요 시 추후 도입)
+- 2026-06-09 에 로컬 state 에서 `terraform init -migrate-state` 로 옮겼다. 이전 state(serial 15)는 운영자 로컬의 `~/Downloads/aws-cleanup-backup-2026-09-23/aggregation-pre-migration.tfstate.bak` 에 백업했고, 저장소와 워크스페이스에는 로컬 state 파일을 남기지 않는다 (AGENTS.md §6)
 
 ### 9.4 Terraform 외 수동 셋업 (운영자 책임)
 

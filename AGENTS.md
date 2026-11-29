@@ -94,10 +94,11 @@ raw 의 트래픽 가정과 재검토 조건은 ADR-0004 Re-evaluation Triggers 
 - **Public Access Block 해제 금지**. 외부 소비자도 IAM 경로로 접근한다
 - **IAM 권한 확장 금지**. aggregation Lambda role은 `s3:PutObject` + 로그만. Get/List/Delete 절대 추가하지 마라. `infra/`의 yapp 정책·전송 역할도 범위를 넓히려면 ADR이 필요하다 (§8)
 - **aggregation Lambda가 `aggregation/` prefix 밖에 쓰게 하지 마라**. raw는 환경별 전송 역할(Firehose)이 자기 버킷의 `raw/` 에만 쓴다
-- **가져온 리소스의 설정을 실물과 다르게 쓰지 마라**. `plan`이 `0 to change`가 아니면 코드가 틀린 것이다. 다른 서비스 데이터에 닿는 변경(lifecycle 만료, 버킷 설정)은 PR 본문 **Operational impact**에 영향받는 서비스와 데이터를 적는다 (`infra/README.md`, ADR-0006)
+- **가져온 리소스의 설정을 실물과 다르게 쓰지 마라**. import 직후 `plan`은 `0 to change`여야 한다. 그 뒤 변경 PR의 `plan`에는 그 PR이 의도한 속성만 나와야 한다. 다른 속성이 나오면 실물이 아니라 코드가 틀린 것이다. 다른 서비스 데이터에 닿는 변경(lifecycle 만료, 버킷 설정)은 PR 본문 **Operational impact**에 영향받는 서비스와 데이터를 적는다 (`infra/README.md`, ADR-0006)
 - **AWS Budgets $5 한도**를 의식해라. 예상 비용이 이를 넘기는 변경이면 PR 본문 **Operational impact**에 명시
 - 외부 비밀(.tfvars, credentials)을 `.gitignore`에서 빼지 마라
 - `terraform destroy`는 절대 하지 마라 (S3 데이터 영구 소실)
+- **로컬 state 파일(`terraform.tfstate*`)을 남겨두지 마라**. 루트 모듈 3개 모두 S3 backend 라 Terraform 이 로컬 파일을 보지 않지만, backend 설정이 빠지면 그 파일이 정본이 되어 `destroy` 한 번에 운영 리소스가 사라질 수 있다 (Server 저장소 사례, BACKEND-136)
 
 ## 7. 검증 / 커밋 흐름
 
