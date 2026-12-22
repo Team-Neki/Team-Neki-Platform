@@ -161,6 +161,7 @@ terraform -chdir=infra init -backend=false && terraform -chdir=infra validate
 - [ADR-0004: Raw Client Log Ingestion via Firehose](docs/adr/0004-raw-client-log-firehose.md)
 - [ADR-0005: 수동 실행과 사용자 승인에 따른 Terraform 적용](docs/adr/0005-approved-terraform-apply.md)
 - [ADR-0006: 레포 범위를 팀 인프라로 넓힌다](docs/adr/0006-team-infra-scope.md)
+- [ADR-0007: S3 버킷 이름 규칙 통일과 데이터 이관](docs/adr/0007-bucket-naming-and-migration.md) (Proposed)
 
 ### 설계·운영
 - [infra/README.md](infra/README.md): 가져온 버킷 목록, lifecycle, IAM 범위, import 절차
